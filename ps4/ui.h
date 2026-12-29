@@ -443,10 +443,13 @@ static void draw(uint32_t *fb, FT_Face f, const std::vector<Game> &games, const 
     bool dir = counts[sel] >= 0, open = running.count(games[sel].id), play = focus == 8;
     { // the title beside the selected tile, with the platform chip, as in the launcher
         int x = text(fb, f, 30, 366, 290, clip(games[sel].name, 40), 0xffffff, a(255));
+        const bool link = games[sel].id.compare(0, 2, "L:") == 0; // the library tile or a media app: no PS4 chip
         if (dir) badge(fb, f, x + 14, 266, tr("FOLDER", "ПАПКА"), true);
-        else if (games[sel].id != "L:") badge(fb, f, x + 14, 266, "PS4");
+        else if (!link) badge(fb, f, x + 14, 266, "PS4");
     }
-    std::string sub = games[sel].id == "L:" ? std::string(tr("Items: ", "Элементов: ")) + std::to_string(counts[sel]) : dir ? std::string(tr("Folder. Items: ", "Папка. Элементов: ")) + std::to_string(counts[sel]) : games[sel].id;
+    std::string sub = games[sel].id == "L:" && tab == 0 ? std::string(tr("Items: ", "Элементов: ")) + std::to_string(counts[sel])
+                     : dir ? std::string(tr("Folder. Items: ", "Папка. Элементов: ")) + std::to_string(counts[sel])
+                     : tab ? std::string(tr("Application", "Приложение")) : games[sel].id;
     int end = text(fb, f, 26, 174, 752, sub, 0xffffff, a(150));
     if (open) text(fb, f, 26, end + 30, 752, tr("Running now", "Запущено"), 0x22c55e, a(255));
     const char *label = dir ? tr("Open", "Открыть") : open ? tr("Resume", "Вернуться") : tab ? tr("Open", "Открыть") : tr("Play", "Играть");
