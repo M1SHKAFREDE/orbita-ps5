@@ -91,7 +91,7 @@ static void drawUpdate(uint32_t *fb, FT_Face f, const uint32_t *base, const Upda
                            : std::string(tr("Downloading: ", "Скачивание: ")) + std::to_string(percent) + "%";
         if (!cancelling) action = tr("Cancel download", "Отменить загрузку");
         rrect(fb, 96, 962, 1728, 8, 4, 0xffffff, 40);
-        if (percent) rrect(fb, 96, 962, 1728 * percent / 100, 8, 4, 0x2ecc71, 255);
+        if (percent) rrect(fb, 96, 962, 1728 * percent / 100, 8, 4, ACCENT, 255);
     } else if (!done) {
         if (download == 3) {
             char code[16];

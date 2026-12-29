@@ -9,8 +9,19 @@
 #define LIB_SORT "/user/data/ifps5_library.txt"
 #define LIB_COLS 5
 
+// small anti-aliased arrow of the round sort button; (cx, cy) is its middle
+static void libArrow(uint32_t *fb, int cx, int cy, bool up, uint32_t c, int a) {
+    for (int j = -12; j <= 12; j++)
+        for (int i = -12; i <= 12; i++) {
+            const float px = i + 0.5f, py = up ? j + 0.5f : -(j + 0.5f);
+            const float d = fminf(ui::seg(px, py, 0, 9, 0, -8), fminf(ui::seg(px, py, -7, -1, 0, -8), ui::seg(px, py, 7, -1, 0, -8))) - 2.0f;
+            const int cov = ui::cover(d);
+            if (cov > 0) ui::put(fb, cx + i, cy + j, c, a * cov / 255);
+        }
+}
+
 struct Library {
-    int section = 0, zone = 1, cell = 0, top = 0, row = 0; // zone: 0 tabs, 1 grid, 3 sort list, 4 launch question (row: focused tab there)
+    int section = 0, zone = 1, cell = 0, top = 0, row = 0; // zone: 0 tabs, 1 grid, 3 sort list, 4 launch question, 5 sort button (row: focused tab there)
     std::string ask, askName;                              // the title the question is about
     int sort[3] = {0, 0, 0};                               // per section: recent, A-Z, Z-A, size
     std::map<std::string, uint64_t> sizes;
@@ -90,7 +101,7 @@ struct Library {
                 FILE *f = fopen(LIB_SORT, "w");
                 if (f) fprintf(f, "%d %d %d\n", sort[0], sort[1], sort[2]), fclose(f);
             }
-            if (back) zone = 0, row = 3;
+            if (back) zone = 5;
             return "";
         }
         if (zone == 4) { // row: 0 start, 1 cancel
@@ -105,14 +116,17 @@ struct Library {
         const auto &list = items(all, apps);
         const int n = list.size();
         if (cell >= n) cell = n ? n - 1 : 0;
-        if (zone == 0) { // tabs: 0 all, 1 games, 2 apps, 3 sort
+        if (zone == 0) { // tabs: 0 all, 1 games, 2 apps
             if (left && row > 0) row--;
-            if (right && row < 3) row++;
-            if (row < 3 && section != row) section = row, cell = top = 0;
-            if (row < 3 && (ok || dn)) zone = 1, cell = 0;
-            if (row == 3 && ok) zone = 3, row = sort[section];
+            if (right && row < 2) row++;
+            if (section != row) section = row, cell = top = 0;
+            if (ok || dn) zone = 1, cell = 0;
+        } else if (zone == 5) { // round sort button beside the grid
+            if (ok) zone = 3, row = sort[section];
+            if (right) zone = 1, cell = cell / LIB_COLS * LIB_COLS;
+            if (up) zone = 0, row = section;
         } else { // grid
-            if (left) cell % LIB_COLS ? cell-- : (zone = 0, row = section);
+            if (left) cell % LIB_COLS ? cell-- : (zone = 5);
             if (right && cell + 1 < n) cell++;
             if (up) cell >= LIB_COLS ? cell -= LIB_COLS : (zone = 0, row = section);
             if (dn && n && cell / LIB_COLS < (n - 1) / LIB_COLS) cell = cell + LIB_COLS < n ? cell + LIB_COLS : n - 1;
@@ -135,26 +149,28 @@ struct Library {
         for (int k = 0; k < 4; k++) rrect(fb, 68 + k % 2 * 22, 68 + k / 2 * 22, 19, 19, 5, 0xdedddc, 255);
         text(fb, f, 32, 174, 100, tr("Game Library", "Библиотека"), 0xffffff, 255);
         text(fb, f, 24, 1754 - width(f, 24, status), 100, status, 0xffffff, 170);
-        // tabs
+        // tabs, as in the launcher: the focused one is white, the rest dim
         const char *names[3] = {tr("All", "Все"), tr("Games", "Игры"), tr("Apps", "Приложения")};
-        std::string sortLabel = std::string(tr("Sort: ", "Сортировка: ")) + sortName(sort[section]);
         int tx = 174;
-        for (int i = 0; i < 4; i++) {
-            const std::string &name = i < 3 ? std::string(names[i]) : sortLabel;
+        for (int i = 0; i < 3; i++) {
+            const std::string name = names[i];
             const int w = width(f, 32, name);
-            if (zone == 0 && row == i) focusRing(fb, tx - 27, 122, w + 54, 76, 4, 0, 255); // measured: 27 px beside the name, nearly square
-            const bool active = i == 3 ? zone == 3 : i == section;
-            text(fb, f, 32, tx, 174, name, 0xffffff, active || (zone == 0 && row == i) ? 255 : 82);
+            if (zone == 0 && row == i) focusRing(fb, tx - 27, 122, w + 54, 76, 4, 0, 255); // measured from the launcher: 27 px beside the name
+            text(fb, f, 32, tx, 174, name, 0xffffff, i == section || (zone == 0 && row == i) ? 255 : 82);
             tx += w + 24 + 27;
+        }
+        // round sort button left of the grid
+        {
+            const int bx = 52, by = 338, on = zone == 5;
+            if (on) rrect(fb, bx - 7, by - 7, 86, 86, 43, 0xffffff, 44), focusRing(fb, bx, by, 72, 72, 36, 0, 255);
+            else rrect(fb, bx, by, 72, 72, 36, 0x1e212a, 190);
+            libArrow(fb, bx + 25, by + 36, true, on ? 0x0b0c10 : 0xffffff, 255);
+            libArrow(fb, bx + 47, by + 36, false, on ? 0x0b0c10 : 0xffffff, 255);
         }
         if (list.empty()) {
             text(fb, f, 32, 174, 400, tr("Nothing here", "Здесь пусто"), 0xffffff, 200);
             return;
         }
-        // count row over the covers
-        text(fb, f, 23, 174, 308, std::string(tr("All: ", "Всего: ")) + std::to_string(n), 0xffffff, 199);
-        std::string by = std::string(tr("Sort by: ", "Сортировка: ")) + sortName(sort[section]);
-        text(fb, f, 23, 1754 - width(f, 23, by), 308, by, 0xffffff, 199);
         const int sel = cell;
         for (int i = top * LIB_COLS; i < n && i < (top + 3) * LIB_COLS; i++) {
             const Game &g = *list[i];
@@ -178,10 +194,10 @@ struct Library {
                 rrect(fb, sx + ss - 30, sy + 14, 16, 16, 8, 0x22c55e, 255);
             }
         }
-        if (zone == 3) { // sort list under the sort tab
+        if (zone == 3) { // sort list under the sort button
             std::vector<std::string> rows;
             for (int i = 0; i < 4; i++) rows.push_back(sortName(i));
-            panel(fb, f, base, rows, row, 1320, 205);
+            panel(fb, f, base, rows, row, 156, 236);
         }
         if (zone == 4) {
             rrect(fb, 0, 0, W, H, 0, 0x000000, 150);

@@ -93,26 +93,29 @@ struct TotalsLoader { // same idea as DetailsLoader: never stall the animation
 static void drawLibrary(uint32_t *fb, FT_Face f, const uint32_t *base, const Totals &d, const std::vector<ui::Game> &all, int row, int top) {
     using namespace ui;
     memcpy(fb, base, W * H * 4);
-    art::draw(fb, art::CUP, 90, 56, 80, 255);
-    text(fb, f, 48, 190, 114, tr("Trophies", "Трофеи"), 0xffffff, 255);
+    art::draw(fb, art::CUP, 48, 40, 72, 255);
+    text(fb, f, 42, 140, 96, tr("Trophies", "Трофеи"), 0xffffff, 255);
     std::string sum = std::string(tr("Earned: ", "Получено: ")) + std::to_string(d.earned) + " / " + std::to_string(d.all);
-    text(fb, f, 30, 1824 - width(f, 30, sum), 110, sum, 0xffffff, 180);
-    rrect(fb, 96, 160, 1728, 810, 28, CARD, CARD_ALPHA);
-    if (d.sets.empty()) text(fb, f, 34, 140, 250, tr("No trophies yet", "Трофеев пока нет"), 0xffffff, 220);
+    text(fb, f, 28, 1824 - width(f, 28, sum), 92, sum, 0xffffff, 180);
+    rrect(fb, 48, 160, 1824, 830, 26, CARD, CARD_ALPHA);
+    if (d.sets.empty()) text(fb, f, 34, 92, 250, tr("No trophies yet", "Трофеев пока нет"), 0xffffff, 220);
     for (int i = top; i < (int)d.sets.size() && i < top + 7; i++) {
         const TrophySet &s = d.sets[i];
-        int y = 176 + (i - top) * 112, total = s.trophies.size();
-        if (i == row) rrect(fb, 112, y, 1696, 106, 22, 0xffffff, 46);
+        int y = 180 + (i - top) * 112, total = s.trophies.size();
+        if (i == row) { // focused row: a lit frame with a soft halo, as in the launcher's lists
+            rrect(fb, 62, y, 1796, 106, 10, 0xffffff, 12);
+            focusRing(fb, 62, y, 1796, 106, 10, 0, 255);
+        }
         const uint32_t *icon = 0;
         for (auto &g : all)
             if (g.id == s.game) icon = g.icon;
-        rrect(fb, 132, y + 13, 80, 80, 14, 0x46557a, 255, icon);
-        if (!icon) art::draw(fb, art::CUP, 142, y + 23, 60, 255);
-        text(fb, f, 32, 236, y + 46, clip(s.name, 44), 0xffffff, 255);
+        rrect(fb, 88, y + 13, 80, 80, 14, 0x46557a, 255, icon);
+        if (!icon) art::draw(fb, art::CUP, 98, y + 23, 60, 255);
+        text(fb, f, 32, 192, y + 46, clip(s.name, 44), 0xffffff, 255);
         std::string count = std::to_string(s.earned) + " / " + std::to_string(total) + "   " + std::to_string(s.earned * 100 / total) + "%";
-        text(fb, f, 24, 236, y + 84, count, 0xffffff, 160);
-        rrect(fb, 500, y + 72, 420, 8, 4, 0xffffff, 50);
-        if (s.earned) rrect(fb, 500, y + 72, s.earned * 420 / total < 8 ? 8 : s.earned * 420 / total, 8, 4, 0x2ecc71, 255);
+        text(fb, f, 24, 192, y + 84, count, 0xffffff, 160);
+        rrect(fb, 500, y + 72, 420, 8, 4, 0xffffff, 40);
+        if (s.earned) rrect(fb, 500, y + 72, s.earned * 420 / total < 8 ? 8 : s.earned * 420 / total, 8, 4, ACCENT, 255);
         for (int k = 1; k < 5; k++) {
             int x = 1140 + (k - 1) * 165;
             art::draw(fb, k, x, y + 21, 64, 255);
@@ -212,7 +215,7 @@ static void drawDash(uint32_t *fb, FT_Face f, const Totals &d, bool ready, int p
     }
     rrect(fb, 1296, y + 292, 496, 14, 7, 0xffffff, a / 5);
     int bar = (int)(496.0 * used / d.disk);
-    rrect(fb, 1296, y + 292, bar < 14 ? 14 : bar, 14, 7, 0x4d8dff, a);
+    rrect(fb, 1296, y + 292, bar < 14 ? 14 : bar, 14, 7, ACCENT, a);
 }
 // the strip under the three cards: time spent in the selected title
 static void drawPlayTime(uint32_t *fb, FT_Face f, const std::string &name, long long seconds, bool counting, float t) {

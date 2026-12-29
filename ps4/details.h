@@ -117,49 +117,84 @@ static Details loadDetails(const ui::Game &g, int user) {
     pthread_mutex_unlock(&trophyLock);
     return d;
 }
+// a small "i" in a circle, like the launcher's About card header
+static void infoGlyph(uint32_t *fb, int cx, int cy) {
+    using namespace ui;
+    ring(fb, cx - 13, cy - 13, 26, 26, 13, 2.2f, 0xffffff, 210);
+    rrect(fb, cx - 1.5f, cy - 6, 3, 3, 1, 0xffffff, 230);
+    rrect(fb, cx - 1.5f, cy - 1, 3, 8, 1, 0xffffff, 230);
+}
+// three bars in a frame: the launcher's Game Data card header
+static void dataGlyph(uint32_t *fb, int cx, int cy) {
+    using namespace ui;
+    ring(fb, cx - 14, cy - 12, 28, 24, 4, 2.2f, 0xffffff, 210);
+    rrect(fb, cx - 8, cy - 4, 4, 10, 1, 0xffffff, 230);
+    rrect(fb, cx - 2, cy - 8, 4, 14, 1, 0xffffff, 230);
+    rrect(fb, cx + 4, cy, 4, 6, 1, 0xffffff, 230);
+}
 // mode 1: information only, mode 2: trophies only
 static void drawDetails(uint32_t *fb, FT_Face f, const uint32_t *base, const ui::Game &g, const Details &d, int scroll, int mode,
                         bool loading = false) {
     using namespace ui;
     memcpy(fb, base, W * H * 4);
-    rrect(fb, 96, 80, 220, 220, 32, 0x46557a, 255, g.icon);
-    text(fb, f, 60, 352, 180, clip(g.name, 48), 0xffffff, 255);
-    text(fb, f, 28, 354, 232, g.id, 0xffffff, 160);
-    rrect(fb, 96, 340, 1728, 660, 28, CARD, CARD_ALPHA);
-    if (loading) return (void)text(fb, f, 34, 140, 420, tr("Loading...", "Загрузка..."), 0xffffff, 220);
+    // header as on the launcher's hub: small cover, the name beside it
+    rrect(fb, 48, 44, 76, 76, 16, 0x46557a, 255, g.icon);
+    text(fb, f, 32, 146, 86, clip(g.name, 48), 0xffffff, 255);
+    text(fb, f, 22, 146, 116, g.id, 0xffffff, 150);
+    if (loading) {
+        rrect(fb, 48, 160, 1824, 420, 28, CARD, CARD_ALPHA);
+        return (void)text(fb, f, 34, 96, 240, tr("Loading...", "Загрузка..."), 0xffffff, 220);
+    }
     if (mode == 1) {
-        for (int i = 0; i < (int)d.info.size(); i++) { // two columns
-            int x = 144 + i / 3 * 800, y = 420 + i % 3 * 190;
-            text(fb, f, 24, x, y, d.info[i].first, 0xffffff, 150);
-            text(fb, f, i == 5 ? 28 : 38, x, y + 56, d.info[i].second, 0xffffff, 255);
+        // two cards like the launcher's hub: About and Game Data
+        struct Card { const char *title; int from, to, y; bool info; };
+        const Card cards[2] = {{tr("About", "Об игре"), 0, 3, 160, true}, {tr("Game Data", "Данные игры"), 3, 6, 160, false}};
+        for (int c = 0; c < 2; c++) {
+            const Card &k = cards[c];
+            const int x = c ? 960 : 48, w = c ? 912 : 888, y = k.y, h = 560;
+            rrect(fb, x, y, w, h, 26, CARD, CARD_ALPHA);
+            if (k.info) infoGlyph(fb, x + 54, y + 56);
+            else dataGlyph(fb, x + 54, y + 56);
+            text(fb, f, 26, x + 86, y + 66, k.title, 0xffffff, 255);
+            for (int i = k.from; i < k.to; i++) {
+                const int ry = y + 124 + (i - k.from) * 136;
+                if (i > k.from) rrect(fb, x + 40, ry - 30, w - 80, 1, 0, 0xffffff, 22);
+                text(fb, f, 24, x + 40, ry + 22, d.info[i].first, 0xffffff, 140);
+                int size = 30;
+                while (size > 20 && width(f, size, d.info[i].second) > w - 340) size--;
+                text(fb, f, size, x + w - 40 - width(f, size, d.info[i].second), ry + 22, d.info[i].second, 0xffffff, 255);
+            }
         }
         return;
     }
+    rrect(fb, 48, 160, 1824, 840, 26, CARD, CARD_ALPHA);
     int total = d.trophies.size(), done = 0, got[5] = {0};
     for (auto &t : d.trophies)
         if (t.unlocked) done++, got[t.grade > 0 && t.grade < 5 ? t.grade : 0]++;
-    if (!total) return (void)text(fb, f, 34, 140, 420, tr("No trophies found for this app", "Трофеи для этого приложения не найдены"), 0xffffff, 220);
-    char head[96];
-    snprintf(head, sizeof(head), "%s  %d / %d   %d%%", tr("Trophies", "Трофеи"), done, total, done * 100 / total);
-    text(fb, f, 36, 140, 405, head, 0xffffff, 255);
+    if (!total) return (void)text(fb, f, 34, 92, 246, tr("No trophies found for this app", "Трофеи для этого приложения не найдены"), 0xffffff, 220);
+    // header of the launcher's Achievements card: cup, title, progress and the bar under it
+    art::draw(fb, art::CUP, 80, 178, 46, 255);
+    text(fb, f, 28, 140, 216, tr("Trophies", "Трофеи"), 0xffffff, 255);
+    std::string sum = std::to_string(done) + " / " + std::to_string(total) + "   " + std::to_string(done * 100 / total) + "%";
+    text(fb, f, 28, 1832 - width(f, 28, sum), 216, sum, 0xffffff, 210);
     for (int i = 1; i < 5; i++) {
-        art::draw(fb, i, 1394 + (i - 1) * 100, 368, 44, 255);
-        text(fb, f, 28, 1440 + (i - 1) * 100, 402, std::to_string(got[i]), 0xffffff, 255);
+        art::draw(fb, i, 1130 + (i - 1) * 104, 182, 42, 255);
+        text(fb, f, 26, 1176 + (i - 1) * 104, 214, std::to_string(got[i]), 0xffffff, 255);
     }
-    rrect(fb, 140, 432, 1640, 8, 4, 0xffffff, 40);
-    if (done) rrect(fb, 140, 432, 1640 * done / total < 8 ? 8 : 1640 * done / total, 8, 4, 0x4d8dff, 255);
+    rrect(fb, 92, 252, 1736, 8, 4, 0xffffff, 40);
+    if (done) rrect(fb, 92, 252, 1736 * done / total < 8 ? 8 : 1736 * done / total, 8, 4, ACCENT, 255);
     for (int i = 0; i < 6 && scroll + i < total; i++) {
         const Trophy &t = d.trophies[scroll + i];
-        int y = 462 + i * 86, a = t.unlocked ? 255 : 120;
-        art::draw(fb, t.grade, 136, y + 6, 68, t.unlocked ? 255 : 80);
-        text(fb, f, 30, 224, y + 34, clip(t.name, 80), 0xffffff, a);
-        text(fb, f, 22, 224, y + 66, clip(t.text, 100), 0xffffff, a * 3 / 4);
+        int y = 282 + i * 116, a = t.unlocked ? 255 : 120;
+        art::draw(fb, t.grade, 88, y + 16, 72, t.unlocked ? 255 : 80);
+        text(fb, f, 30, 186, y + 48, clip(t.name, 80), 0xffffff, a);
+        text(fb, f, 22, 186, y + 82, clip(t.text, 100), 0xffffff, a * 3 / 4);
         if (t.unlocked) {
-            std::string got = tr("Earned", "Получен"), when = t.when.empty() ? tr("date unknown", "дата неизвестна") : t.when;
-            text(fb, f, 24, 1780 - width(f, 24, got), y + 34, got, 0x2ecc71, 255);
-            text(fb, f, 22, 1780 - width(f, 22, when), y + 66, when, 0xffffff, 180);
+            std::string earned = tr("Earned", "Получен"), when = t.when.empty() ? tr("date unknown", "дата неизвестна") : t.when;
+            text(fb, f, 24, 1828 - width(f, 24, earned), y + 48, earned, 0x2ecc71, 255);
+            text(fb, f, 22, 1828 - width(f, 22, when), y + 82, when, 0xffffff, 180);
         }
-        if (i < 5 && scroll + i + 1 < total) rrect(fb, 224, y + 84, 1556, 2, 1, 0xffffff, 20);
+        if (i < 5 && scroll + i + 1 < total) rrect(fb, 186, y + 112, 1642, 1, 0, 0xffffff, 22);
     }
 }
 static void cardText(const Details &d, std::string &info, std::string &trophies, int &percent) {

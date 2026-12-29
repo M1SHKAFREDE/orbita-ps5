@@ -334,14 +334,16 @@ static void panel(uint32_t *fb, FT_Face f, const uint32_t *under, const std::vec
         if (width(f, 30, row) + 110 > w) w = width(f, 30, row) + 110;
     if (left + w > W - 60) left = W - 60 - w;
     menuCard(fb, under, left, top, w, 80 + 70 * (int)rows.size(), 28);
+    for (int i = 1; i < (int)rows.size(); i++) // separators, hidden next to the focused row
+        if (i != sel && i != sel + 1) rrect(fb, left + 34, top + 30 + i * 70, w - 68, 1, 0, 0xffffff, 18);
     for (int i = 0; i < (int)rows.size(); i++) {
         const bool on = i == sel;
-        // focused row as in the PS5 menus: a lit strip with a soft line round it
+        // focused row as in the launcher's lists: no fill, a lit frame with a soft halo round it
         if (on) {
-            rrect(fb, left + 16, top + 30 + i * 70, w - 32, 66, 33, ACCENT, 255);
-            rrect(fb, left + 16, top + 30 + i * 70, w - 32, 66, 33, 0xffffff, 34);
+            rrect(fb, left + 12, top + 30 + i * 70, w - 24, 66, 10, 0xffffff, 12);
+            focusRing(fb, left + 12, top + 30 + i * 70, w - 24, 66, 10, 0, 255);
         }
-        text(fb, f, 30, left + 48, top + 74 + i * 70, rows[i], on ? 0x0b0c10 : 0xffffff, on ? 255 : 235);
+        text(fb, f, 30, left + 48, top + 74 + i * 70, rows[i], 0xffffff, on ? 255 : 235);
     }
 }
 static const uint32_t *theme = 0; // picture for titles without a wallpaper of their own
