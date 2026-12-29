@@ -71,10 +71,7 @@ static void drawFavorites(uint32_t *fb, FT_Face f, const std::vector<const ui::G
         if (alpha <= 0) continue;
         float d = fabsf(rel), k = d < 1 ? 1 - d : 0;
         int s = 100 + (int)(12 * k), x = W / 2 + (int)(rel * 152) - s / 2, y = (int)favoriteArc(d) - s / 2 + rise;
-        if (k > 0.5f) { // white frame with a soft halo, like the home row
-            ring(fb, x - 9, y - 9, s + 18, s + 18, 30, 9, 0xffffff, (int)(alpha * 46 * k / 255));
-            ring(fb, x - 6, y - 6, s + 12, s + 12, 27, 3, 0xffffff, (int)(alpha * 240 * k / 255));
-        }
+        if (k > 0.5f) focusRing(fb, x, y, s, s, 22, 6, (int)(alpha * k)); // white frame with a soft halo, like the home row
         rrect(fb, x, y, s, s, 22, 0x46557a, alpha, row[i]->icon);
         if (running.count(row[i]->id)) { // green dot: this app is open
             rrect(fb, x + s - 22, y - 6, 28, 28, 14, 0xffffff, alpha);

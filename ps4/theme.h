@@ -151,10 +151,7 @@ static void drawGallery(uint32_t *fb, FT_Face f, const uint32_t *base, const Gal
     text(fb, f, 28, 98, 150, tr("For games and apps without their own background", "Для игр и приложений без своего фона"), 0xffffff, 170);
     for (int i = g.top * 4; i < g.top * 4 + 12 && i < (int)g.files.size(); i++) {
         int x = 96 + i % 4 * 443, y = 196 + (i / 4 - g.top) * 255;
-        if (i == g.row) { // white frame with a soft halo, like the home row
-            ring(fb, x - 13, y - 13, THUMB_W + 26, THUMB_H + 26, 18, 9, 0xffffff, 46);
-            ring(fb, x - 6, y - 6, THUMB_W + 12, THUMB_H + 12, 12, 3, 0xffffff, 240);
-        }
+        if (i == g.row) focusRing(fb, x, y, THUMB_W, THUMB_H, 6, 6, 255); // white frame with a soft halo, like the home row
         rrect(fb, x, y, THUMB_W, THUMB_H, 6, i ? 0x10162a : 0x243a75, 255);
         if (!i) centered(fb, f, 30, x + THUMB_W / 2, y + 122, tr("Standard background", "Стандартный фон"), 0xffffff, 255);
         else if (g.thumbs[i])

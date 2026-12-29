@@ -987,16 +987,17 @@ int main() {
             if (title && !apps.count(games[sel].id))
                 played = playSeconds >= 3600 ? std::to_string(playSeconds / 3600) + tr("h", " ч")
                                              : std::to_string(playSeconds / 60) + tr("m", " мин");
+            const float d = ui::psEase(ui::EASE_BLAST, dash), f = ui::psEase(ui::EASE_BLAST, favUp); // PS5 Blast easing
             ui::draw(fb, face, games, counts, opened >= 0 ? folders[opened].name : "", sel, pos, base, status, focus, tab,
-                     running, hen, fade, card1, card2, percent, dash > favUp ? dash : favUp, played);
+                     running, hen, fade, card1, card2, percent, d > f ? d : f, played);
             if (dash > 0) {
-                drawDash(fb, face, totals, totalsReady, padCount, dash);
+                drawDash(fb, face, totals, totalsReady, padCount, d);
                 drawPlayTime(fb, face, title ? games[sel].name : "",
-                             playSeconds, redirect, dash);
+                             playSeconds, redirect, d);
             }
             if (favUp > 0) {
                 int middle;
-                drawFavorites(fb, face, favoriteRow(favorites, all, middle), favPos, running, favUp);
+                drawFavorites(fb, face, favoriteRow(favorites, all, middle), favPos, running, f);
             }
         }
         if (item >= 0) {
@@ -1005,7 +1006,7 @@ int main() {
             int below = (focus == 12 ? 750 : 880) - (80 + 70 * (int)rows.size()); // above the arc, beside "..." or the tile
             if (below < 20) below = 20;
             if (page == 6)
-                ui::panel(fb, face, base, labels, item, 720 + lib.cell % 6 * 220, 180);
+                ui::panel(fb, face, base, labels, item, 174 + lib.cell % LIB_COLS * 321 + 8, 160);
             else ui::panel(fb, face, base, labels, item, powerMenu ? 1300 : focus == 12 ? 700 : 500, powerMenu ? 130 : menuAtDots || focus == 12 ? below : 160);
         }
         if (offer && !page && item < 0 && !picking && !patching) drawOffer(fb, face, release, offerScroll);

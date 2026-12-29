@@ -1,4 +1,4 @@
-// PS5-style library: sections on the left, a grid of titles, a sort button
+// PS5-style library, laid out like the launcher: badge and title, tabs, a 5-column grid of covers
 #pragma once
 #include <map>
 #include <set>
@@ -7,9 +7,10 @@
 #include "library_icon.h"
 #define LIB_ID "L:" // the last tile of the home row
 #define LIB_SORT "/user/data/ifps5_library.txt"
+#define LIB_COLS 5
 
 struct Library {
-    int section = 0, zone = 1, cell = 0, top = 0, row = 0; // zone: 0 menu, 1 grid, 2 sort button, 3 sort list, 4 launch question
+    int section = 0, zone = 1, cell = 0, top = 0, row = 0; // zone: 0 tabs, 1 grid, 3 sort list, 4 launch question (row: focused tab there)
     std::string ask, askName;                              // the title the question is about
     int sort[3] = {0, 0, 0};                               // per section: recent, A-Z, Z-A, size
     std::map<std::string, uint64_t> sizes;
@@ -39,7 +40,7 @@ struct Library {
             fclose(f);
         }
         for (int &s : sort) s = s < 0 || s > 3 ? 0 : s;
-        section = tab ? 2 : 1, zone = 1, cell = top = 0, sizes.clear(), changed();
+        section = tab ? 2 : 0, zone = 1, cell = top = 0, row = section, sizes.clear(), changed();
     }
     const std::vector<const ui::Game *> &items(const std::vector<ui::Game> &all, const std::set<std::string> &apps) {
         const int how = sort[section];
@@ -85,18 +86,18 @@ struct Library {
             if (up && row > 0) row--;
             if (dn && row < 3) row++;
             if (ok) {
-                sort[section] = row, cell = top = 0, zone = 1;
+                sort[section] = row, cell = top = 0, zone = 1, row = section;
                 FILE *f = fopen(LIB_SORT, "w");
                 if (f) fprintf(f, "%d %d %d\n", sort[0], sort[1], sort[2]), fclose(f);
             }
-            if (back) zone = 2;
+            if (back) zone = 0, row = 3;
             return "";
         }
         if (zone == 4) { // row: 0 start, 1 cancel
             if (left) row = 0;
             if (right) row = 1;
             if (!ok && !back) return "";
-            zone = 1;
+            zone = 1, row = section;
             return ok && row == 0 ? ask : "";
         }
         if (back) return close = true, "";
@@ -104,23 +105,21 @@ struct Library {
         const auto &list = items(all, apps);
         const int n = list.size();
         if (cell >= n) cell = n ? n - 1 : 0;
-        if (zone == 0) {
-            if (up && section > 0) section--, cell = top = 0;
-            if (dn && section < 2) section++, cell = top = 0;
-            if (right || ok) zone = 1;
-        } else if (zone == 2) {
-            if (dn) zone = 1;
-            if (left) zone = 0;
-            if (ok) zone = 3, row = sort[section];
-        } else {
-            if (left) cell % 6 ? cell-- : zone = 0;
+        if (zone == 0) { // tabs: 0 all, 1 games, 2 apps, 3 sort
+            if (left && row > 0) row--;
+            if (right && row < 3) row++;
+            if (row < 3 && section != row) section = row, cell = top = 0;
+            if (row < 3 && (ok || dn)) zone = 1, cell = 0;
+            if (row == 3 && ok) zone = 3, row = sort[section];
+        } else { // grid
+            if (left) cell % LIB_COLS ? cell-- : (zone = 0, row = section);
             if (right && cell + 1 < n) cell++;
-            if (up) cell >= 6 ? cell -= 6 : zone = 2;
-            if (dn && n && cell / 6 < (n - 1) / 6) cell = cell + 6 < n ? cell + 6 : n - 1;
+            if (up) cell >= LIB_COLS ? cell -= LIB_COLS : (zone = 0, row = section);
+            if (dn && n && cell / LIB_COLS < (n - 1) / LIB_COLS) cell = cell + LIB_COLS < n ? cell + LIB_COLS : n - 1;
             if (ok && n) zone = 4, row = 0, ask = list[cell]->id, askName = list[cell]->name;
         }
-        if (cell / 6 < top) top = cell / 6;
-        if (cell / 6 > top + 2) top = cell / 6 - 2;
+        if (cell / LIB_COLS < top) top = cell / LIB_COLS;
+        if (cell / LIB_COLS > top + 1) top = cell / LIB_COLS - 1;
         return "";
     }
     void draw(uint32_t *fb, FT_Face f, const uint32_t *base, const std::vector<ui::Game> &all, const std::set<std::string> &apps,
@@ -129,46 +128,75 @@ struct Library {
         memcpy(fb, base, W * H * 4);
         const auto &list = items(all, apps);
         if (cell >= (int)list.size()) cell = list.empty() ? 0 : list.size() - 1; // a title was deleted
-        if (top > cell / 6) top = cell / 6;
-        text(fb, f, 48, 96, 100, tr("Library", "Библиотека"), 0xffffff, 255);
-        text(fb, f, 26, 98, 150, status, 0xffffff, 220);
+        if (top > cell / LIB_COLS) top = cell / LIB_COLS;
+        const int n = list.size();
+        // header: the square badge and the title, as in the launcher
+        rrect(fb, 48, 48, 80, 80, 14, 0xffffff, 8);
+        for (int k = 0; k < 4; k++) rrect(fb, 68 + k % 2 * 22, 68 + k / 2 * 22, 19, 19, 5, 0xdedddc, 255);
+        text(fb, f, 32, 174, 100, tr("Game Library", "Библиотека"), 0xffffff, 255);
+        text(fb, f, 24, 1754 - width(f, 24, status), 100, status, 0xffffff, 170);
+        // tabs
         const char *names[3] = {tr("All", "Все"), tr("Games", "Игры"), tr("Apps", "Приложения")};
-        for (int i = 0; i < 3; i++) {
-            int y = 200 + i * 90;
-            if (i == section) rrect(fb, 96, y, 370, 76, 38, 0xffffff, zone == 0 ? 90 : 45);
-            text(fb, f, 34, 128, y + 50, names[i], 0xffffff, i == section ? 255 : 150);
+        std::string sortLabel = std::string(tr("Sort: ", "Сортировка: ")) + sortName(sort[section]);
+        int tx = 174;
+        for (int i = 0; i < 4; i++) {
+            const std::string &name = i < 3 ? std::string(names[i]) : sortLabel;
+            const int w = width(f, 32, name);
+            if (zone == 0 && row == i) focusRing(fb, tx - 27, 122, w + 54, 76, 4, 0, 255); // measured: 27 px beside the name, nearly square
+            const bool active = i == 3 ? zone == 3 : i == section;
+            text(fb, f, 32, tx, 174, name, 0xffffff, active || (zone == 0 && row == i) ? 255 : 82);
+            tx += w + 24 + 27;
         }
-        std::string label = std::string(tr("Sort: ", "Сортировка: ")) + sortName(sort[section]);
-        int w = width(f, 28, label) + 100, x = 1820 - w;
-        rrect(fb, x, 80, w, 68, 34, 0xffffff, zone >= 2 ? 90 : 40);
-        icon(fb, f, 3, x + 14, 92);
-        text(fb, f, 28, x + 72, 124, label, 0xffffff, 255);
-        if (list.empty()) text(fb, f, 34, 520, 260, tr("Nothing here", "Здесь пусто"), 0xffffff, 220);
-        for (int i = top * 6; i < (int)list.size() && i < top * 6 + 18; i++) {
+        if (list.empty()) {
+            text(fb, f, 32, 174, 400, tr("Nothing here", "Здесь пусто"), 0xffffff, 200);
+            return;
+        }
+        // count row over the covers
+        text(fb, f, 23, 174, 308, std::string(tr("All: ", "Всего: ")) + std::to_string(n), 0xffffff, 199);
+        std::string by = std::string(tr("Sort by: ", "Сортировка: ")) + sortName(sort[section]);
+        text(fb, f, 23, 1754 - width(f, 23, by), 308, by, 0xffffff, 199);
+        const int sel = cell;
+        for (int i = top * LIB_COLS; i < n && i < (top + 3) * LIB_COLS; i++) {
             const Game &g = *list[i];
-            int cx = 520 + (i % 6) * 220, y = 200 + (i / 6 - top) * 260;
-            if (i == cell && zone == 1) { // white frame with a soft halo, like the home row
-                ring(fb, cx - 12, y - 12, 224, 224, 33, 9, 0xffffff, 46);
-                ring(fb, cx - 6, y - 6, 212, 212, 29, 3, 0xffffff, 240);
+            const int x = 174 + i % LIB_COLS * 321, y = 338 + (i / LIB_COLS - top) * 321;
+            if (y >= H) continue;
+            const bool on = i == sel && zone == 1;
+            // focused cover: 2% larger, ring 5 px outside, badge and name on a dark foot
+            const int sx = on ? x - 3 : x, sy = on ? y - 3 : y, ss = on ? 302 : 296;
+            if (on) { rrect(fb, sx - 3, sy + 8, ss + 6, ss, 10, 0x000000, 90); focusRing(fb, sx, sy, ss, ss, 6, 5, 245); }
+            rrect(fb, sx, sy, ss, ss, 6, 0x1e212a, 255, g.icon);
+            if (on) {
+                const int from = sy + (int)(ss * 0.45f);
+                for (int yy = from; yy < sy + ss - 4 && yy < H; yy++) {
+                    const int a = (int)(215 * (float)(yy - from) / (float)(ss * 0.55f));
+                    blendRow(fb + yy * W + sx + 3, fb + yy * W + sx + 3, 0x000000, a, ss - 6);
+                }
+                badge(fb, f, sx + 20, sy + ss - 86, apps.count(g.id) ? "APP" : "PS4", true);
+                text(fb, f, 23, sx + 20, sy + ss - 24, clip(g.name, 20), 0xffffff, 255);
             }
-            rrect(fb, cx, y, 200, 200, 24, 0x46557a, 255, g.icon);
-            if (running.count(g.id)) rrect(fb, cx + 170, y + 4, 24, 24, 12, 0x2ecc71, 255);
-            text(fb, f, 24, cx, y + 236, clip(g.name, 13), 0xffffff, i == cell && zone == 1 ? 255 : 170);
+            if (running.count(g.id)) { // green dot: this app is open
+                rrect(fb, sx + ss - 30, sy + 14, 16, 16, 8, 0x22c55e, 255);
+            }
         }
-        if (zone == 3) {
+        if (zone == 3) { // sort list under the sort tab
             std::vector<std::string> rows;
             for (int i = 0; i < 4; i++) rows.push_back(sortName(i));
-            panel(fb, f, base, rows, row, 1300, 165);
+            panel(fb, f, base, rows, row, 1320, 205);
         }
         if (zone == 4) {
             rrect(fb, 0, 0, W, H, 0, 0x000000, 150);
-            menuCard(fb, base, 560, 370, 800, 320, 32);
-            centered(fb, f, 40, 960, 450, running.count(ask) ? tr("Return to it?", "Вернуться?") : tr("Start?", "Запустить?"), 0xffffff, 255);
-            centered(fb, f, 30, 960, 515, clip(askName, 40), 0xffffff, 190);
+            menuCard(fb, base, 560, 360, 800, 330, 28);
+            centered(fb, f, 38, 960, 446, running.count(ask) ? tr("Return to it?", "Вернуться?") : tr("Start?", "Запустить?"), 0xffffff, 255);
+            centered(fb, f, 28, 960, 506, clip(askName, 40), 0xffffff, 190);
             for (int i = 0; i < 2; i++) {
-                int x = 610 + i * 370;
-                rrect(fb, x, 570, 330, 76, 38, 0xffffff, row == i ? 255 : 45);
-                centered(fb, f, 32, x + 165, 620, i ? tr("Cancel", "Отмена") : tr("Yes", "Да"), row == i ? 0x10131c : 0xffffff, 255);
+                const int x = 610 + i * 370;
+                if (row == i) {
+                    rrect(fb, x, 570, 330, 72, 36, ACCENT, 255);
+                    centered(fb, f, 27, x + 165, 616, i ? tr("Cancel", "Отмена") : tr("Yes", "Да"), 0x0b0c10, 255);
+                } else {
+                    rrect(fb, x, 570, 330, 72, 36, 0x1e2028, 190);
+                    centered(fb, f, 27, x + 165, 616, i ? tr("Cancel", "Отмена") : tr("Yes", "Да"), 0xffffff, 255);
+                }
             }
         }
     }

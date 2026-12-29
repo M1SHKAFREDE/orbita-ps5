@@ -125,9 +125,12 @@ static void drawPatches(uint32_t *fb, FT_Face f, const uint32_t *base, const ui:
             std::string by = x.author.empty() ? "" : std::string(tr("Author: ", "Автор: ")) + x.author + "   ";
             text(fb, f, 24, 420, y + 134, clip(by + tr("Version: ", "Версия: ") + x.version, 90), 0xffffff, 170);
         } else rrect(fb, 420, y + h - 4, 1170, 2, 1, 0xffffff, 30);
-        // switch in the PS5 manner: white track, knob on the right when on
-        rrect(fb, 1506, y + 26, 88, 44, 22, 0xffffff, x.on ? 255 : 60);
-        rrect(fb, x.on ? 1550 : 1510, y + 30, 36, 36, 18, x.on ? 0x10131c : 0xffffff, 255);
+        // switch as in the launcher: 64x32 track, 26 px knob, a tick inside when on
+        rrect(fb, 1518, y + 32, 64, 32, 16, x.on ? ui::ACCENT : 0xffffff, x.on ? 255 : 46);
+        if (x.on) {
+            rrect(fb, 1518 + 35, y + 35, 26, 26, 13, 0xffffff, 235);
+            ui::check(fb, 1518 + 48, y + 48, 7, 0x10131c, 255);
+        } else ring(fb, 1518 + 3, y + 35, 26, 26, 13, 2.4f, 0xffffff, 130);
         y += h;
     }
     if (!error.empty()) centered(fb, f, 28, W / 2, 940, error, 0xff8080, 255);

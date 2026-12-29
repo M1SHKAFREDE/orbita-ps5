@@ -161,8 +161,7 @@ static void drawDash(uint32_t *fb, FT_Face f, const Totals &d, bool ready, int p
     int y = 560 + (int)((1 - e) * (H - 560)), a = (int)(255 * e);
     for (int i = 0; i < 3; i++) rrect(fb, 96 + i * 584, y, 560, 340, 26, CARD, a * CARD_ALPHA / 255);
     // trophies: the card that can be opened, so it carries the same white frame as the home row
-    ring(fb, 88, y - 8, 576, 356, 35, 9, 0xffffff, a * 46 / 255);
-    ring(fb, 92, y - 4, 568, 348, 31, 3, 0xffffff, a * 240 / 255);
+    focusRing(fb, 96, y, 560, 340, 26, 6, a);
     rrect(fb, 96, y, 560, 340, 26, CARD, a * CARD_ALPHA / 255);
     art::draw(fb, art::CUP, 122, y + 30, 46, a);
     text(fb, f, 32, 184, y + 63, tr("Trophies", "Трофеи"), 0xffffff, a);
