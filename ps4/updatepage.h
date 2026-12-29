@@ -52,7 +52,7 @@ static void drawUpdate(uint32_t *fb, FT_Face f, const uint32_t *base, const Upda
     std::string line = std::string(tr("Installed: ", "Установлена: ")) + APP_VERSION;
     if (!v.latest.empty()) line += std::string(tr("     Latest release: ", "     Последний релиз: ")) + v.latest;
     text(fb, f, 30, 96, 180, line, 0xffffff, 190);
-    rrect(fb, 96, 220, 1728, 720, 28, 0x000000, 140);
+    rrect(fb, 96, 220, 1728, 720, 28, CARD, CARD_ALPHA);
 
     const bool done = download == 2;
     std::vector<std::string> lines;
@@ -90,7 +90,7 @@ static void drawUpdate(uint32_t *fb, FT_Face f, const uint32_t *base, const Upda
         state = cancelling ? std::string(tr("Cancelling...", "Отмена..."))
                            : std::string(tr("Downloading: ", "Скачивание: ")) + std::to_string(percent) + "%";
         if (!cancelling) action = tr("Cancel download", "Отменить загрузку");
-        rrect(fb, 96, 962, 1728, 8, 4, 0x808898, 130);
+        rrect(fb, 96, 962, 1728, 8, 4, 0xffffff, 40);
         if (percent) rrect(fb, 96, 962, 1728 * percent / 100, 8, 4, 0x2ecc71, 255);
     } else if (!done) {
         if (download == 3) {
@@ -113,7 +113,7 @@ static void drawUpdate(uint32_t *fb, FT_Face f, const uint32_t *base, const Upda
 static void drawOffer(uint32_t *fb, FT_Face f, const UpdateView &v, int &scroll) {
     using namespace ui;
     rrect(fb, 0, 0, W, H, 0, 0x000000, 170);
-    rrect(fb, 460, 200, 1000, 680, 32, 0x151b2b, 250);
+    rrect(fb, 460, 200, 1000, 680, 32, CARD, 248);
     text(fb, f, 40, 516, 284, std::string(tr("Update available: version ", "Доступно обновление: версия ")) + v.latest, 0xffffff, 255);
     const std::vector<std::string> lines = wrapText(f, 28, v.notes, 870);
     const int shown = 9, count = lines.size();

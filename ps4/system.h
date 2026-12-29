@@ -33,12 +33,16 @@ static void *sym(const char *module, const char *name) {
     return f;
 }
 static bool goldhen() { // GoldHEN SDK: syscall 500, command 2
+#ifdef _MSC_VER
+    return false; // PC preview build: no PS4 syscalls
+#else
     uint64_t backup[16] = {0};
     long r;
     unsigned char failed;
     asm volatile("syscall; setc %1" : "=a"(r), "=q"(failed) : "a"(500L), "D"(2L), "S"(backup)
                  : "rcx", "rdx", "r8", "r9", "r10", "r11", "memory");
     return !failed && r == 0;
+#endif
 }
 static bool jailbreak() {
     if (goldhen() && access("/user/app", F_OK) == 0) return true;

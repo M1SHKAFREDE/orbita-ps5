@@ -16,6 +16,9 @@ struct Totals {
 };
 
 static void diskSpace(Totals &t) { // statfs (syscall 396, FreeBSD 9 layout): needs the jailbreak
+#ifdef _MSC_VER
+    (void)t; // PC preview build: no PS4 syscalls
+#else
     static uint64_t buf[512];
     long r;
     unsigned char failed;
@@ -25,6 +28,7 @@ static void diskSpace(Totals &t) { // statfs (syscall 396, FreeBSD 9 layout): ne
     uint64_t block = buf[2];
     t.disk = buf[4] * block;
     t.free = (int64_t)buf[6] > 0 ? buf[6] * block : 0;
+#endif
 }
 static void trophyTotals(Totals &t, int user, const std::vector<std::pair<std::string, std::string>> &installed) {
     pthread_mutex_lock(&trophyLock);
@@ -93,12 +97,12 @@ static void drawLibrary(uint32_t *fb, FT_Face f, const uint32_t *base, const Tot
     text(fb, f, 48, 190, 114, tr("Trophies", "Трофеи"), 0xffffff, 255);
     std::string sum = std::string(tr("Earned: ", "Получено: ")) + std::to_string(d.earned) + " / " + std::to_string(d.all);
     text(fb, f, 30, 1824 - width(f, 30, sum), 110, sum, 0xffffff, 180);
-    rrect(fb, 96, 160, 1728, 810, 28, 0x000000, 130);
+    rrect(fb, 96, 160, 1728, 810, 28, CARD, CARD_ALPHA);
     if (d.sets.empty()) text(fb, f, 34, 140, 250, tr("No trophies yet", "Трофеев пока нет"), 0xffffff, 220);
     for (int i = top; i < (int)d.sets.size() && i < top + 7; i++) {
         const TrophySet &s = d.sets[i];
         int y = 176 + (i - top) * 112, total = s.trophies.size();
-        if (i == row) rrect(fb, 112, y, 1696, 106, 20, 0xffffff, 50);
+        if (i == row) rrect(fb, 112, y, 1696, 106, 22, 0xffffff, 46);
         const uint32_t *icon = 0;
         for (auto &g : all)
             if (g.id == s.game) icon = g.icon;
@@ -155,10 +159,11 @@ static void drawDash(uint32_t *fb, FT_Face f, const Totals &d, bool ready, int p
     using namespace ui;
     float e = t * t * (3 - 2 * t);
     int y = 560 + (int)((1 - e) * (H - 560)), a = (int)(255 * e);
-    for (int i = 0; i < 3; i++) rrect(fb, 96 + i * 584, y, 560, 340, 28, 0x000000, a * 130 / 255);
-    // trophies: the card that can be opened, so it carries the selection
-    rrect(fb, 92, y - 4, 568, 348, 32, 0xffffff, a);
-    rrect(fb, 96, y, 560, 340, 28, 0x000000, a * 130 / 255);
+    for (int i = 0; i < 3; i++) rrect(fb, 96 + i * 584, y, 560, 340, 26, CARD, a * CARD_ALPHA / 255);
+    // trophies: the card that can be opened, so it carries the same white frame as the home row
+    ring(fb, 88, y - 8, 576, 356, 35, 9, 0xffffff, a * 46 / 255);
+    ring(fb, 92, y - 4, 568, 348, 31, 3, 0xffffff, a * 240 / 255);
+    rrect(fb, 96, y, 560, 340, 26, CARD, a * CARD_ALPHA / 255);
     art::draw(fb, art::CUP, 122, y + 30, 46, a);
     text(fb, f, 32, 184, y + 63, tr("Trophies", "Трофеи"), 0xffffff, a);
     if (!ready) text(fb, f, 26, 128, y + 140, tr("Loading...", "Загрузка..."), 0xffffff, a * 2 / 3);
@@ -215,7 +220,7 @@ static void drawPlayTime(uint32_t *fb, FT_Face f, const std::string &name, long 
     using namespace ui;
     float e = t * t * (3 - 2 * t);
     int y = 920 + (int)((1 - e) * (H - 560)), a = (int)(255 * e);
-    rrect(fb, 96, y, 1728, 120, 28, 0x000000, a * 130 / 255);
+    rrect(fb, 96, y, 1728, 120, 26, CARD, a * CARD_ALPHA / 255);
     text(fb, f, 32, 128, y + 50, tr("Play time", "Игровое время"), 0xffffff, a);
     std::string line = name.empty() ? std::string(tr("Select a game", "Выберите игру")) : clip(name, 60);
     text(fb, f, 24, 128, y + 92, line, 0xffffff, a * 2 / 3);

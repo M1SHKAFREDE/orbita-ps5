@@ -150,6 +150,9 @@ static bool copy(const std::string &from, const std::string &to) {
     return n == 0;
 }
 static bool remountSystem() { // nmount with MNT_UPDATE, read-write
+#ifdef _MSC_VER
+    return false; // PC preview build: no PS4 syscalls
+#else
     const char *kv[] = {"fstype", "exfatfs", "fspath", "/system", "from", "/dev/da0x4.crypt", "large", "yes",
                         "timezone", "static", "async", "", "ignoreacl", "", "dirmask", "511", "mask", "511"};
     iovec v[18];
@@ -161,6 +164,7 @@ static bool remountSystem() { // nmount with MNT_UPDATE, read-write
                  : "rcx", "r8", "r9", "r10", "r11", "memory");
     if (failed) notify(tr("Remount /system failed, errno", "Не удалось перемонтировать /system, errno"), (unsigned)r);
     return !failed;
+#endif
 }
 static bool installDaemon() {
     const std::string app = "/mnt/sandbox/pfsmnt/" APP_ID "-app0/", dst = "/system/vsh/app/" DAEMON_ID "/";

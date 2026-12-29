@@ -125,13 +125,13 @@ static void drawDetails(uint32_t *fb, FT_Face f, const uint32_t *base, const ui:
     rrect(fb, 96, 80, 220, 220, 32, 0x46557a, 255, g.icon);
     text(fb, f, 60, 352, 180, clip(g.name, 48), 0xffffff, 255);
     text(fb, f, 28, 354, 232, g.id, 0xffffff, 160);
-    rrect(fb, 96, 340, 1728, 660, 28, 0x000000, 130);
+    rrect(fb, 96, 340, 1728, 660, 28, CARD, CARD_ALPHA);
     if (loading) return (void)text(fb, f, 34, 140, 420, tr("Loading...", "Загрузка..."), 0xffffff, 220);
     if (mode == 1) {
         for (int i = 0; i < (int)d.info.size(); i++) { // two columns
             int x = 144 + i / 3 * 800, y = 420 + i % 3 * 190;
-            text(fb, f, 26, x, y, d.info[i].first, 0xffffff, 140);
-            text(fb, f, i == 5 ? 28 : 40, x, y + 54, d.info[i].second, 0xffffff, 255);
+            text(fb, f, 24, x, y, d.info[i].first, 0xffffff, 150);
+            text(fb, f, i == 5 ? 28 : 38, x, y + 56, d.info[i].second, 0xffffff, 255);
         }
         return;
     }
@@ -146,18 +146,20 @@ static void drawDetails(uint32_t *fb, FT_Face f, const uint32_t *base, const ui:
         art::draw(fb, i, 1394 + (i - 1) * 100, 368, 44, 255);
         text(fb, f, 28, 1440 + (i - 1) * 100, 402, std::to_string(got[i]), 0xffffff, 255);
     }
-    rrect(fb, 140, 432, 1640, 8, 4, 0xffffff, 60);
-    if (done) rrect(fb, 140, 432, 1640 * done / total < 8 ? 8 : 1640 * done / total, 8, 4, 0xffffff, 255);
+    rrect(fb, 140, 432, 1640, 8, 4, 0xffffff, 40);
+    if (done) rrect(fb, 140, 432, 1640 * done / total < 8 ? 8 : 1640 * done / total, 8, 4, 0x4d8dff, 255);
     for (int i = 0; i < 6 && scroll + i < total; i++) {
         const Trophy &t = d.trophies[scroll + i];
         int y = 462 + i * 86, a = t.unlocked ? 255 : 120;
         art::draw(fb, t.grade, 136, y + 6, 68, t.unlocked ? 255 : 80);
         text(fb, f, 30, 224, y + 34, clip(t.name, 80), 0xffffff, a);
         text(fb, f, 22, 224, y + 66, clip(t.text, 100), 0xffffff, a * 3 / 4);
-        if (!t.unlocked) continue;
-        std::string got = tr("Earned", "Получен"), when = t.when.empty() ? tr("date unknown", "дата неизвестна") : t.when;
-        text(fb, f, 24, 1780 - width(f, 24, got), y + 34, got, 0x2ecc71, 255);
-        text(fb, f, 22, 1780 - width(f, 22, when), y + 66, when, 0xffffff, 180);
+        if (t.unlocked) {
+            std::string got = tr("Earned", "Получен"), when = t.when.empty() ? tr("date unknown", "дата неизвестна") : t.when;
+            text(fb, f, 24, 1780 - width(f, 24, got), y + 34, got, 0x2ecc71, 255);
+            text(fb, f, 22, 1780 - width(f, 22, when), y + 66, when, 0xffffff, 180);
+        }
+        if (i < 5 && scroll + i + 1 < total) rrect(fb, 224, y + 84, 1556, 2, 1, 0xffffff, 20);
     }
 }
 static void cardText(const Details &d, std::string &info, std::string &trophies, int &percent) {

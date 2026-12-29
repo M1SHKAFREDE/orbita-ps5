@@ -179,6 +179,18 @@ static int icon(uint32_t *fb, FT_Face f, int b, int x, int y) {
     if (b < 2) text(fb, f, 28, x + 17, y + 32, b ? "R1" : "L1", 0x141824, 255);
     return x + w + 12;
 }
+// anti-aliased check mark, centred on (cx, cy); r is the half size of the box it lives in
+static void check(uint32_t *fb, int cx, int cy, int r, uint32_t c, int a) {
+    const float s = (float)r, thick = fmaxf(2.f, s * 0.14f);
+    for (int j = -r; j <= r; j++)
+        for (int i = -r; i <= r; i++) {
+            float px = i + 0.5f, py = j + 0.5f;
+            float d = fminf(seg(px, py, -0.52f * s, 0.04f * s, -0.14f * s, 0.4f * s),
+                            seg(px, py, -0.14f * s, 0.4f * s, 0.58f * s, -0.42f * s)) - thick;
+            int cov = cover(d);
+            if (cov > 0) put(fb, cx + i, cy + j, c, a * cov / 255);
+        }
+}
 // round top-bar buttons: 0 profile face, 1 settings gear, 2 power; 4x4 supersampled
 static bool shape(int kind, float x, float y) {
     float r = hypotf(x, y);
@@ -241,10 +253,11 @@ static void panel(uint32_t *fb, FT_Face f, const uint32_t *under, const std::vec
     for (auto &row : rows)
         if (width(f, 32, row) + 110 > w) w = width(f, 32, row) + 110;
     if (left + w > W - 60) left = W - 60 - w;
-    menuCard(fb, under, left, top, w, 80 + 70 * (int)rows.size(), 32);
+    menuCard(fb, under, left, top, w, 80 + 70 * (int)rows.size(), 28);
     for (int i = 0; i < (int)rows.size(); i++) {
-        if (i == sel) rrect(fb, left + 24, top + 32 + i * 70, w - 48, 62, 20, 0xffffff, 60);
-        text(fb, f, 32, left + 48, top + 75 + i * 70, rows[i], 0xffffff, 255);
+        const bool on = i == sel;
+        if (on) rrect(fb, left + 20, top + 32 + i * 70, w - 40, 62, 31, 0xffffff, 255); // white pill, like the Play button
+        text(fb, f, 32, left + 48, top + 75 + i * 70, rows[i], on ? 0x10131c : 0xffffff, 255);
     }
 }
 static const uint32_t *theme = 0; // picture for titles without a wallpaper of their own

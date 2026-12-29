@@ -117,18 +117,17 @@ static void drawPatches(uint32_t *fb, FT_Face f, const uint32_t *base, const ui:
         const Patch &x = list[i];
         bool sel = i == row;
         int h = sel ? 170 : 92;
-        if (sel) rrect(fb, 310, y, 1300, h - 6, 14, 0xffffff, 50);
-        rrect(fb, 330, y + 14, 60, 60, 12, 0x46557a, 255, g.icon);
+        if (sel) rrect(fb, 310, y, 1300, h - 6, 22, 0xffffff, 46);
+        rrect(fb, 330, y + 14, 60, 60, 14, 0x46557a, 255, g.icon);
         text(fb, f, 32, 420, y + 52, clip(x.name, 62), 0xffffff, 255);
         if (sel) {
             text(fb, f, 24, 420, y + 96, clip(x.note, 90), 0xffffff, 200);
             std::string by = x.author.empty() ? "" : std::string(tr("Author: ", "Автор: ")) + x.author + "   ";
             text(fb, f, 24, 420, y + 134, clip(by + tr("Version: ", "Версия: ") + x.version, 90), 0xffffff, 170);
-        } else rrect(fb, 420, y + h - 4, 1170, 2, 1, 0xffffff, 70);
-        rrect(fb, 1530, y + 22, 48, 48, 8, x.on ? 0x5b9bf0 : 0xffffff, x.on ? 255 : 80);
-        if (x.on)
-            for (int k = 0; k < 28; k++) // check mark
-                rrect(fb, 1539 + k, y + 22 + (k < 9 ? 22 + k : 31 - (k - 9)), 5, 5, 2, 0xffffff, 255);
+        } else rrect(fb, 420, y + h - 4, 1170, 2, 1, 0xffffff, 30);
+        // switch in the PS5 manner: white track, knob on the right when on
+        rrect(fb, 1506, y + 26, 88, 44, 22, 0xffffff, x.on ? 255 : 60);
+        rrect(fb, x.on ? 1550 : 1510, y + 30, 36, 36, 18, x.on ? 0x10131c : 0xffffff, 255);
         y += h;
     }
     if (!error.empty()) centered(fb, f, 28, W / 2, 940, error, 0xff8080, 255);

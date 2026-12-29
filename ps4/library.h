@@ -135,19 +135,22 @@ struct Library {
         const char *names[3] = {tr("All", "Все"), tr("Games", "Игры"), tr("Apps", "Приложения")};
         for (int i = 0; i < 3; i++) {
             int y = 200 + i * 90;
-            if (i == section) rrect(fb, 96, y, 370, 76, 20, 0xffffff, zone == 0 ? 90 : 40);
+            if (i == section) rrect(fb, 96, y, 370, 76, 38, 0xffffff, zone == 0 ? 90 : 45);
             text(fb, f, 34, 128, y + 50, names[i], 0xffffff, i == section ? 255 : 150);
         }
         std::string label = std::string(tr("Sort: ", "Сортировка: ")) + sortName(sort[section]);
         int w = width(f, 28, label) + 100, x = 1820 - w;
-        rrect(fb, x, 80, w, 68, 34, 0xffffff, zone >= 2 ? 100 : 40);
+        rrect(fb, x, 80, w, 68, 34, 0xffffff, zone >= 2 ? 90 : 40);
         icon(fb, f, 3, x + 14, 92);
         text(fb, f, 28, x + 72, 124, label, 0xffffff, 255);
         if (list.empty()) text(fb, f, 34, 520, 260, tr("Nothing here", "Здесь пусто"), 0xffffff, 220);
         for (int i = top * 6; i < (int)list.size() && i < top * 6 + 18; i++) {
             const Game &g = *list[i];
             int cx = 520 + (i % 6) * 220, y = 200 + (i / 6 - top) * 260;
-            if (i == cell && zone == 1) rrect(fb, cx - 6, y - 6, 212, 212, 30, 0xffffff, 255);
+            if (i == cell && zone == 1) { // white frame with a soft halo, like the home row
+                ring(fb, cx - 12, y - 12, 224, 224, 33, 9, 0xffffff, 46);
+                ring(fb, cx - 6, y - 6, 212, 212, 29, 3, 0xffffff, 240);
+            }
             rrect(fb, cx, y, 200, 200, 24, 0x46557a, 255, g.icon);
             if (running.count(g.id)) rrect(fb, cx + 170, y + 4, 24, 24, 12, 0x2ecc71, 255);
             text(fb, f, 24, cx, y + 236, clip(g.name, 13), 0xffffff, i == cell && zone == 1 ? 255 : 170);
@@ -164,7 +167,7 @@ struct Library {
             centered(fb, f, 30, 960, 515, clip(askName, 40), 0xffffff, 190);
             for (int i = 0; i < 2; i++) {
                 int x = 610 + i * 370;
-                rrect(fb, x, 570, 330, 76, 38, 0xffffff, row == i ? 255 : 50);
+                rrect(fb, x, 570, 330, 76, 38, 0xffffff, row == i ? 255 : 45);
                 centered(fb, f, 32, x + 165, 620, i ? tr("Cancel", "Отмена") : tr("Yes", "Да"), row == i ? 0x10131c : 0xffffff, 255);
             }
         }

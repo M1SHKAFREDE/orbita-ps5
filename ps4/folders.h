@@ -74,18 +74,16 @@ static void drawPicker(uint32_t *fb, FT_Face f, const uint32_t *base, const std:
     memcpy(fb, base, W * H * 4);
     text(fb, f, 48, 96, 100, clip(title, 40), 0xffffff, 255);
     text(fb, f, 28, 98, 150, std::string(tr("Choose games and apps. Selected: ", "Выберите игры и приложения. Выбрано: ")) + std::to_string(chosen.size()), 0xffffff, 170);
-    rrect(fb, 96, 180, 1728, 790, 28, 0x000000, 130);
+    rrect(fb, 96, 180, 1728, 790, 28, CARD, CARD_ALPHA);
     if (all.empty()) text(fb, f, 34, 140, 260, tr("Nothing installed", "Нет установленных игр и приложений"), 0xffffff, 220);
     for (int i = top; i < (int)all.size() && i < top + 8; i++) {
         const Game &g = all[i];
         int y = 196 + (i - top) * 95;
-        if (i == row) rrect(fb, 112, y, 1696, 89, 20, 0xffffff, 60);
+        if (i == row) rrect(fb, 112, y, 1696, 89, 22, 0xffffff, 46);
         bool on = chosen.count(g.id);
-        rrect(fb, 140, y + 24, 40, 40, 10, 0xffffff, on ? 255 : 70);
-        if (on)
-            for (int k = 0; k < 24; k++) // check mark
-                rrect(fb, 148 + k, y + 24 + (k < 8 ? 18 + k : 26 - (k - 8)), 5, 5, 2, 0x10131c, 255);
-        rrect(fb, 210, y + 8, 72, 72, 14, 0x46557a, 255, g.icon);
+        rrect(fb, 140, y + 24, 40, 40, 12, 0xffffff, on ? 255 : 50);
+        if (on) check(fb, 160, y + 44, 16, 0x10131c, 255);
+        rrect(fb, 210, y + 8, 72, 72, 16, 0x46557a, 255, g.icon);
         text(fb, f, 32, 310, y + 55, clip(g.name, 48), 0xffffff, 255);
         text(fb, f, 24, 1280, y + 54, apps.count(g.id) ? tr("App", "Приложение") : tr("Game", "Игра"), 0xffffff, 150);
         int other = folderOf(folders, g.id);
