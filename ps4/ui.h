@@ -1,0 +1,388 @@
+// PS5-style home screen. Draws into a 1920x1080 XRGB buffer (same code on PS4 and PC).
+#pragma once
+#include <stdint.h>
+#include <string.h>
+#include <math.h>
+#include <string>
+#include <set>
+#include <vector>
+#include <map>
+#include <unordered_map>
+#include <emmintrin.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include "i18n.h"
+#include "rtl.h"
+
+namespace ui {
+const int W = 1920, H = 1080;
+struct Game { std::string id, name, meta; uint32_t *icon; };
+
+static uint32_t mix(uint32_t a, uint32_t b, int t) { // t: 0..255
+    uint32_t rb = (((a & 0xff00ff) * (255 - t) + (b & 0xff00ff) * t) >> 8) & 0xff00ff;
+    uint32_t g = (((a & 0x00ff00) * (255 - t) + (b & 0x00ff00) * t) >> 8) & 0x00ff00;
+    return rb | g;
+}
+// line[i] = mix(src[i], colour, t), four pixels at a time; the result is the same as mix()
+static void blendRow(uint32_t *out, const uint32_t *src, uint32_t colour, int t, int n) {
+    int i = 0;
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i keep = _mm_set1_epi16((short)(255 - t));
+    const __m128i add = _mm_mullo_epi16(_mm_unpacklo_epi8(_mm_set1_epi32((int)(colour & 0xffffff)), zero), _mm_set1_epi16((short)t));
+    const __m128i rgb = _mm_set1_epi32(0xffffff);
+    for (; i + 4 <= n; i += 4) {
+        __m128i p = _mm_loadu_si128((const __m128i *)(src + i));
+        __m128i lo = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(p, zero), keep), add), 8);
+        __m128i hi = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(p, zero), keep), add), 8);
+        _mm_storeu_si128((__m128i *)(out + i), _mm_and_si128(_mm_packus_epi16(lo, hi), rgb));
+    }
+    for (; i < n; i++) out[i] = mix(src[i], colour, t);
+}
+static void put(uint32_t *fb, int x, int y, uint32_t c, int a) {
+    if (a <= 0 || x < 0 || y < 0 || x >= W || y >= H) return;
+    fb[y * W + x] = a >= 255 ? c : mix(fb[y * W + x], c, a);
+}
+// rounded rectangle; img (220x220) is stretched over it when given
+static void rrect(uint32_t *fb, int x, int y, int w, int h, int r, uint32_t c, int a, const uint32_t *img = 0) {
+    if (a <= 0 || w <= 0 || h <= 0) return;
+    int i0 = x < 0 ? -x : 0, i1 = x + w > W ? W - x : w, j0 = y < 0 ? -y : 0, j1 = y + h > H ? H - y : h;
+    if (i0 >= i1 || j0 >= j1) return;
+    static int column[W]; // image column for every pixel column, so no division per pixel
+    if (img)
+        for (int i = i0; i < i1; i++) column[i] = i * 220 / w;
+    for (int j = j0; j < j1; j++) {
+        uint32_t *line = fb + (y + j) * W + x;
+        const uint32_t *src = img ? img + j * 220 / h * 220 : 0;
+        int dy = j < r ? r - j : (j >= h - r ? j - (h - r - 1) : 0);
+        auto corner = [&](int i) { // smooth rounded corners
+            int dx = i < r ? r - i : (i >= w - r ? i - (w - r - 1) : 0);
+            float cov = dx && dy ? 0.5f + r - sqrtf((float)(dx * dx + dy * dy)) : 1.f;
+            if (cov > 0) put(fb, x + i, y + j, src ? src[column[i]] : c, cov < 1 ? (int)(a * cov) : a);
+        };
+        int left = dy ? r : 0, right = dy ? w - r : w; // the straight part of this line
+        if (left < i0) left = i0;
+        if (right > i1) right = i1;
+        if (left > right) left = right = i1;
+        for (int i = i0; i < left; i++) corner(i);
+        if (a >= 255) {
+            if (src)
+                for (int i = left; i < right; i++) line[i] = src[column[i]];
+            else
+                for (int i = left; i < right; i++) line[i] = c;
+        } else if (src) {
+            for (int i = left; i < right; i++) line[i] = mix(line[i], src[column[i]], a);
+        } else if (right > left) blendRow(line + left, line + left, c, a, right - left);
+        for (int i = right; i < i1; i++) corner(i);
+    }
+}
+// letters are rendered by FreeType once and kept
+struct Glyph { int left, top, w, h, advance; std::vector<uint8_t> a; };
+static const Glyph &glyph(FT_Face f, int size, uint32_t ch) {
+    static std::unordered_map<uint64_t, Glyph> cache; // references stay valid when it grows
+    static int current = 0;
+    uint64_t key = (uint64_t)size << 32 | ch;
+    auto found = cache.find(key);
+    if (found != cache.end()) return found->second;
+    if (current != size) FT_Set_Pixel_Sizes(f, 0, current = size);
+    Glyph g = {0, 0, 0, 0, 0, {}};
+    if (!FT_Load_Char(f, ch, FT_LOAD_RENDER)) {
+        FT_GlyphSlot s = f->glyph;
+        g.left = s->bitmap_left, g.top = s->bitmap_top, g.w = s->bitmap.width, g.h = s->bitmap.rows, g.advance = s->advance.x >> 6;
+        g.a.resize((size_t)g.w * g.h);
+        for (int j = 0; j < g.h; j++)
+            for (int i = 0; i < g.w; i++) g.a[j * g.w + i] = s->bitmap.buffer[j * s->bitmap.pitch + i];
+    }
+    return cache[key] = g;
+}
+// calls draw(letter) for every glyph of the line, from left to right
+template <class F> static void letters(const std::string &s, F draw) {
+    if (rtl::needed(s)) {
+        for (uint32_t ch : rtl::visual(s, g_lang == LANG_AR)) draw(ch);
+        return;
+    }
+    for (size_t p = 0; p < s.size();) draw(rtl::utf8(s, p));
+}
+static int text(uint32_t *fb, FT_Face f, int size, int x, int y, const std::string &s, uint32_t c, int a) {
+    letters(s, [&](uint32_t ch) {
+        const Glyph &g = glyph(f, size, ch);
+        if (a > 0) { // clipped once per letter instead of once per pixel
+            const int gx = x + g.left, gy = y - g.top;
+            const int i0 = gx < 0 ? -gx : 0, i1 = gx + g.w > W ? W - gx : g.w;
+            const int j0 = gy < 0 ? -gy : 0, j1 = gy + g.h > H ? H - gy : g.h;
+            for (int j = j0; j < j1; j++) {
+                const uint8_t *cover = g.a.data() + j * g.w;
+                uint32_t *line = fb + (ptrdiff_t)(gy + j) * W + gx;
+                for (int i = i0; i < i1; i++) {
+                    if (!cover[i]) continue;
+                    const int k = a >= 255 ? cover[i] : cover[i] * a / 255;
+                    if (k >= 255) line[i] = c;
+                    else if (k > 0) line[i] = mix(line[i], c, k);
+                }
+            }
+        }
+        x += g.advance;
+    });
+    return x;
+}
+static int width(FT_Face f, int size, const std::string &s) {
+    int x = 0;
+    letters(s, [&](uint32_t ch) { x += glyph(f, size, ch).advance; });
+    return x;
+}
+static void centered(uint32_t *fb, FT_Face f, int size, int cx, int y, const std::string &s, uint32_t c, int a) {
+    text(fb, f, size, cx - width(f, size, s) / 2, y, s, c, a);
+}
+// at most n characters; never cuts a UTF-8 letter in half
+static std::string clip(const std::string &s, size_t n) {
+    size_t count = 0;
+    for (size_t p = 0; p < s.size(); p++)
+        if ((s[p] & 0xc0) != 0x80 && count++ == n) return s.substr(0, p) + "...";
+    return s;
+}
+// PS5-like button glyphs, drawn from shapes so they stay sharp
+static float seg(float px, float py, float ax, float ay, float bx, float by) {
+    float dx = bx - ax, dy = by - ay, t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return hypotf(px - ax - t * dx, py - ay - t * dy);
+}
+static float box(float px, float py, float hw, float hh, float r) {
+    float qx = fabsf(px) - hw + r, qy = fabsf(py) - hh + r;
+    return hypotf(fmaxf(qx, 0), fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - r;
+}
+static int cover(float d) { return d < -0.5f ? 255 : d > 0.5f ? 0 : (int)((0.5f - d) * 255); }
+// anti-aliased rounded-rectangle outline: the stroke is centred on the rectangle's border
+static void ring(uint32_t *fb, int x, int y, int w, int h, float r, float thick, uint32_t c, int a) {
+    if (a <= 0) return;
+    const float hw = w / 2.f, hh = h / 2.f;
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++) {
+            float d = fabsf(box(i + 0.5f - hw, j + 0.5f - hh, hw - 0.5f, hh - 0.5f, r)) - thick / 2 + 0.5f;
+            int cov = cover(d);
+            if (cov > 0) put(fb, x + i, y + j, c, a * cov / 255);
+        }
+}
+// 0 L1, 1 R1, 2 cross, 3 square, 4 triangle, 5 options, 6 circle; returns x after the glyph
+static int icon(uint32_t *fb, FT_Face f, int b, int x, int y) {
+    const int w = b < 2 ? 64 : 44;
+    for (int j = 0; j < 44; j++)
+        for (int i = 0; i < w; i++) {
+            float px = i + 0.5f - w / 2.f, py = j + 0.5f - 22, s = 100;
+            float d = b < 2 ? box(px, py, 32, 19, 12) : b == 5 ? box(px, py, 22, 14, 14) : hypotf(px, py) - 21.5f;
+            put(fb, x + i, y + j, 0xf4f5f8, cover(d));
+            if (b == 2) s = fminf(seg(px, py, -8, -8, 8, 8), seg(px, py, 8, -8, -8, 8)) - 1.6f;
+            if (b == 3) s = fabsf(box(px, py, 9, 9, 1)) - 1.6f;
+            if (b == 4) s = fminf(seg(px, py, 0, -11, 10.5f, 7), fminf(seg(px, py, 10.5f, 7, -10.5f, 7), seg(px, py, -10.5f, 7, 0, -11))) - 1.6f;
+            if (b == 5) s = fminf(seg(px, py, -8, -6, 8, -6), fminf(seg(px, py, -8, 0, 8, 0), seg(px, py, -8, 6, 8, 6))) - 1.3f;
+            if (b == 6) s = fabsf(hypotf(px, py) - 10) - 1.6f;
+            put(fb, x + i, y + j, 0x141824, cover(s));
+        }
+    if (b < 2) text(fb, f, 28, x + 17, y + 32, b ? "R1" : "L1", 0x141824, 255);
+    return x + w + 12;
+}
+// round top-bar buttons: 0 profile face, 1 settings gear, 2 power; 4x4 supersampled
+static bool shape(int kind, float x, float y) {
+    float r = hypotf(x, y);
+    if (kind == 0) { // PS5 profile tile: rounded square with a face
+        if (box(x, y, 17.5f, 17.5f, 6.5f) > 0) return false;
+        if (hypotf(x + 6.3f, y + 3.6f) < 2.7f || hypotf(x - 6.3f, y + 3.6f) < 2.7f) return false; // eyes
+        if (fabsf(hypotf(x, y - 0.6f) - 7.6f) < 1.5f && y > 4.f) return false; // smile
+        return true;
+    }
+    if (kind == 1) { // gear: ring, centre hole and eight teeth
+        if (r < 6.5f || r > 16.5f) return false;
+        if (r < 12.4f) return true;
+        return fabsf(r * sinf(remainderf(atan2f(y, x), 0.785398f))) < 3.1f;
+    }
+    return (r > 11.6f && r < 16.f && !(fabsf(x) < 5.6f && y < -4.f)) || (fabsf(x) < 2.4f && y > -17.f && y < -2.f);
+}
+static void roundButton(uint32_t *fb, int kind, int x, int y, bool on, const uint32_t *logo = 0) {
+    static uint8_t mask[3][64 * 64];
+    static bool ready[3];
+    if (!ready[kind]) {
+        ready[kind] = true;
+        for (int j = 12; j < 52; j++)
+            for (int i = 12; i < 52; i++) {
+                int hits = 0;
+                for (int s = 0; s < 16; s++)
+                    hits += shape(kind, i + 0.5f - 32 + (s % 4) / 4.f - 0.375f, j + 0.5f - 32 + (s / 4) / 4.f - 0.375f);
+                mask[kind][j * 64 + i] = hits * 255 / 16;
+            }
+    }
+    if (!on && !logo) // soft shadow keeps white icons visible on a light wallpaper
+        for (int j = 0; j < 62; j++)
+            for (int i = 0; i < 62; i++) put(fb, x + i + 2, y + j + 2, 0, mask[kind][j * 64 + i] / 2);
+    for (int j = 0; j < 64; j++)
+        for (int i = 0; i < 64; i++) {
+            float px = i + 0.5f - 32, py = j + 0.5f - 32;
+            if (on) put(fb, x + i, y + j, 0xffffff, cover(hypotf(px, py) - 31.5f));
+            if (!logo) put(fb, x + i, y + j, on ? 0x10131c : 0xffffff, mask[kind][j * 64 + i]);
+            else if (i >= 10 && i < 54 && j >= 10 && j < 54) {
+                uint32_t p = logo[(j - 10) * 44 + i - 10];
+                put(fb, x + i, y + j, p & 0xffffff, p >> 24);
+            }
+        }
+}
+// The colour of the cards under the game row. A menu lies over tiles and text, so the plain
+// background (under) is put back first: the same look, and nothing shows through the lines.
+static const uint32_t CARD = 0x0e1015;
+static const int CARD_ALPHA = 225;
+static void menuCard(uint32_t *fb, const uint32_t *under, int x, int y, int w, int h, int r) {
+    for (int j = 0; j < h; j++) {
+        if (y + j < 0 || y + j >= H) continue;
+        const int d = j < r ? r - j : j >= h - r ? j - (h - r - 1) : 0; // rows into a rounded corner
+        const int inset = d ? r - (int)sqrtf((float)(r * r - d * d)) : 0;
+        const int from = x + inset < 0 ? 0 : x + inset, to = x + w - inset > W ? W : x + w - inset;
+        if (to > from) memcpy(fb + (y + j) * W + from, under + (y + j) * W + from, (to - from) * 4);
+    }
+    rrect(fb, x, y, w, h, r, CARD, CARD_ALPHA);
+}
+static void panel(uint32_t *fb, FT_Face f, const uint32_t *under, const std::vector<std::string> &rows, int sel, int left, int top) {
+    int w = 520;
+    for (auto &row : rows)
+        if (width(f, 32, row) + 110 > w) w = width(f, 32, row) + 110;
+    if (left + w > W - 60) left = W - 60 - w;
+    menuCard(fb, under, left, top, w, 80 + 70 * (int)rows.size(), 32);
+    for (int i = 0; i < (int)rows.size(); i++) {
+        if (i == sel) rrect(fb, left + 24, top + 32 + i * 70, w - 48, 62, 20, 0xffffff, 60);
+        text(fb, f, 32, left + 48, top + 75 + i * 70, rows[i], 0xffffff, 255);
+    }
+}
+static const uint32_t *theme = 0; // picture for titles without a wallpaper of their own
+// darkened wallpaper, prepared once per selection; the left side goes darker, like on the PS5
+static void compose(uint32_t *out, const uint32_t *wall) {
+    if (!wall) wall = theme;
+    for (int y = 0; y < H; y++) {
+        int shade = 60 + y * 150 / H;
+        uint32_t *line = out + y * W;
+        if (wall) {
+            blendRow(line, wall + y * W, 0x05070d, shade, W);
+            for (int x = 0; x < W / 2; x++) line[x] = mix(line[x], 0x05070d, (W / 2 - x) * 72 / (W / 2));
+        } else {
+            const uint32_t flat = mix(0x243a75, 0x05070d, shade);
+            for (int x = 0; x < W; x++) line[x] = flat;
+        }
+    }
+}
+static const uint32_t *logo = 0; // of the active HEN; without one the star is drawn
+static std::string clockTime, clockDate; // top right corner
+// what the trophy card under Play shows; filled by cardText() in details.h
+static struct TrophyCard {
+    std::string name, when; // the trophy earned last
+    int grade = 0, got[5] = {0};
+    void (*cup)(uint32_t *fb, int grade, int x, int y, int size, int alpha) = 0; // grade 0: the plain cup
+} trophyCard;
+static void roundButtons(uint32_t *fb, FT_Face f, int focus, const char *hen) {
+    const char *name[3] = {hen, tr("Settings", "Настройки"), tr("Power", "Питание")};
+    const int cx[3] = {1378, 1486, 1594}, cy = 58; // same spots as the PS5 top-right icons
+    for (int i = 0; i < 3; i++) {
+        roundButton(fb, i, cx[i] - 32, cy - 32, focus == 4 + i, i ? 0 : logo);
+        if (focus == 4 + i) centered(fb, f, 22, cx[i], 124, name[i], 0xffffff, 230);
+    }
+    text(fb, f, 38, 1831 - width(f, 38, clockTime), 76, clockTime, 0xffffff, 255);
+    text(fb, f, 20, 1831 - width(f, 20, clockDate), 106, clockDate, 0xffffff, 150);
+}
+// folder != "" means a folder is open; counts[i] >= 0 means tile i is a folder with that many items
+static void draw(uint32_t *fb, FT_Face f, const std::vector<Game> &games, const std::vector<int> &counts, const std::string &folder,
+                 int sel, float pos, const uint32_t *base, const std::string &status, int focus, int tab,
+                 const std::set<std::string> &running, const char *hen, int fade,
+                 const std::string &card1, const std::string &card2, int percent, float dash = 0,
+                 const std::string &played = "") {
+    memcpy(fb, base, W * H * 4);
+    roundButtons(fb, f, focus, hen);
+    if (folder.empty()) {
+        if (focus == 2 || focus == 3) rrect(fb, focus == 2 ? 74 : 226, 40, 176, 56, 28, 0xffffff, 45);
+        text(fb, f, 36, 94, 77, tr("Games", "Игры"), 0xffffff, tab ? 140 : 255);
+        text(fb, f, 36, 246, 77, tr("Media", "Медиа"), 0xffffff, tab ? 255 : 140);
+    } else {
+        int x = text(fb, f, 36, 94, 77, clip(folder, 32), 0xffffff, 255);
+        x = icon(fb, f, 6, x + 32, 52);
+        text(fb, f, 24, x, 72, tr("Back", "Назад"), 0xffffff, 170);
+    }
+    for (int i = 0; i < (int)games.size(); i++) {
+        // selected tile 172 px at (164, 126); its neighbours are 106 px, 116 px apart, top-aligned
+        float rel = i - pos, d = rel < 0 ? -rel : rel, k = d < 1 ? 1 - d : 0;
+        float c = rel >= 0 ? 250 + 156 * (rel < 1 ? rel : 1) + 116 * (rel > 1 ? rel - 1 : 0)
+                           : 250 - 152 * (-rel < 1 ? -rel : 1) - 116 * (-rel > 1 ? -rel - 1 : 0);
+        int s = 106 + (int)(66 * k + 0.5f), px = (int)(c - s / 2.f), py = 131 - (int)(5 * k + 0.5f);
+        if (px < -s - 10 || px > W) continue;
+        if (k > 0.5f) { // white frame with a soft halo, like the PS5 selection
+            ring(fb, px - 9, py - 9, s + 18, s + 18, 30, 9, 0xffffff, (int)(46 * k));
+            ring(fb, px - 6, py - 6, s + 12, s + 12, 27, 3, 0xffffff, (int)(240 * k));
+        }
+        rrect(fb, px, py, s, s, 20 + (int)(6 * k + 0.5f), 0x23262e, 255, games[i].icon);
+        if (running.count(games[i].id)) { // green dot: this app is open
+            rrect(fb, px + s - 28, py - 6, 30, 30, 15, 0xffffff, 255);
+            rrect(fb, px + s - 23, py - 1, 20, 20, 10, 0x2ecc71, 255);
+        }
+    }
+    text(fb, f, 30, 168, 470, status, 0xffffff, 230);
+    if (games.empty()) {
+        if (dash > 0) return; // the widgets or favourites are there
+        text(fb, f, 48, 168, 690, folder.empty() ? tr("Nothing here", "Здесь пусто") : tr("The folder is empty", "Папка пуста"), 0xffffff, 255);
+        int x = icon(fb, f, 5, 168, 750);
+        text(fb, f, 30, x, 782, folder.empty() ? tr("Create a folder", "Создать папку") : tr("Choose games and apps", "Выбрать игры и приложения"), 0xffffff, 200);
+        return;
+    }
+    int shown = dash < 0.5f ? (int)(fade * (1 - dash * 2)) : 0; // gives way to the widgets
+    if (!shown) return; // hidden while scrolling: nothing to draw
+    auto a = [shown](int v) { return v * shown / 255; }; // the whole lower block fades in
+    bool dir = counts[sel] >= 0, open = running.count(games[sel].id), play = focus == 8;
+    text(fb, f, 68, 168, 704, clip(games[sel].name, 44), 0xffffff, a(255));
+    std::string sub = games[sel].id == "L:" ? std::string(tr("Items: ", "Элементов: ")) + std::to_string(counts[sel]) : dir ? std::string(tr("Folder. Items: ", "Папка. Элементов: ")) + std::to_string(counts[sel]) : games[sel].id;
+    int end = text(fb, f, 30, 172, 766, sub, 0xffffff, a(160));
+    if (open) text(fb, f, 30, end + 36, 766, tr("Running now", "Запущено"), 0x2ecc71, a(255));
+    const char *label = dir ? tr("Open", "Открыть") : open ? tr("Resume", "Вернуться") : tab ? tr("Open", "Открыть") : tr("Play", "Играть");
+    rrect(fb, 173, 836, 334, 62, 31, 0xffffff, a(play ? 255 : 36));
+    centered(fb, f, 32, 173 + 167, 879, label, play ? 0x10131c : 0xffffff, a(255));
+    rrect(fb, 521, 836, 62, 62, 31, 0xffffff, a(focus == 1 ? 255 : 36));
+    for (int i = 0; i < 3; i++) rrect(fb, 535 + i * 13, 864, 6, 6, 3, focus == 1 ? 0x10131c : 0xffffff, a(255));
+    if (dir) return;
+    if (!played.empty()) { // PS5-style pills: progress and play time, right edge fixed
+        const int top = 848, high = 54;
+        int w = 66 + width(f, 26, played), x = 1612 - w;
+        rrect(fb, x, top, w, high, 27, 0x0b0d12, a(215));
+        rrect(fb, x + 18, top + 16, 22, 22, 11, 0xffffff, a(255)); // clock face and hands
+        rrect(fb, x + 28, top + 20, 3, 9, 1, 0x0b0d12, a(255));
+        rrect(fb, x + 28, top + 26, 8, 3, 1, 0x0b0d12, a(255));
+        text(fb, f, 26, x + 50, top + 36, played, 0xffffff, a(255));
+        if (percent >= 0) {
+            std::string done = std::to_string(percent) + "%";
+            w = 68 + width(f, 26, done), x -= w + 32;
+            rrect(fb, x, top, w, high, 27, 0x0b0d12, a(215));
+            rrect(fb, x + 18, top + 32, 7, 6, 1, 0xffffff, a(255)); // three steps and a marker
+            rrect(fb, x + 26, top + 27, 7, 11, 1, 0xffffff, a(255));
+            rrect(fb, x + 34, top + 21, 7, 17, 1, 0xffffff, a(255));
+            rrect(fb, x + 21, top + 17, 8, 8, 4, 0xffffff, a(255));
+            text(fb, f, 26, x + 52, top + 36, done, 0xffffff, a(255));
+        }
+    }
+    { // information card
+        bool on = focus == 9;
+        uint32_t ink = on ? 0x10131c : 0xffffff;
+        rrect(fb, 168, 915, 420, 140, 22, on ? 0xffffff : CARD, a(on ? 255 : CARD_ALPHA));
+        text(fb, f, 28, 196, 960, tr("Information", "Сведения"), ink, a(255));
+        text(fb, f, 22, 196, 1010, card1, ink, a(190));
+    }
+    bool on = focus == 10;
+    uint32_t ink = on ? 0x10131c : 0xffffff;
+    const TrophyCard &t = trophyCard;
+    rrect(fb, 612, 915, 1000, 140, 22, on ? 0xffffff : CARD, a(on ? 255 : CARD_ALPHA));
+    if (card2.empty() || percent < 0 || !t.cup) { // still loading, or the game has no trophies
+        text(fb, f, 28, 640, 962, tr("Trophies", "Трофеи"), ink, a(255));
+        text(fb, f, 24, 640, 1012, card2.empty() ? std::string(tr("Loading...", "Загрузка...")) : card2, ink, a(190));
+        return;
+    }
+    t.cup(fb, t.grade, 628, 931, 108, a(t.grade ? 255 : 110)); // large cup of the latest trophy
+    int x = text(fb, f, 28, 756, 956, tr("Trophies", "Трофеи"), ink, a(255));
+    text(fb, f, 22, x + 24, 955, card2 + "   " + std::to_string(percent) + "%", ink, a(180));
+    text(fb, f, 28, 756, 998, t.name.empty() ? std::string(tr("Nothing earned yet", "Пока ничего не получено")) : clip(t.name, 30), ink, a(255));
+    text(fb, f, 22, 756, 1028, t.when, ink, a(170));
+    for (int k = 1; k < 5; k++) { // earned of each kind
+        int cx = 1300 + (k - 1) * 80;
+        t.cup(fb, k, cx - 28, 931, 56, a(255));
+        centered(fb, f, 26, cx, 1018, std::to_string(t.got[k]), ink, a(255));
+    }
+    rrect(fb, 756, 1040, 828, 7, 3, 0x808898, a(130));
+    if (percent) rrect(fb, 756, 1040, percent < 2 ? 10 : 828 * percent / 100, 7, 3, 0x2ecc71, a(255));
+}
+}
